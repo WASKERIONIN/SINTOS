@@ -1,5 +1,20 @@
+# Dependencies
 node_modules/
-.next/
+
+# Build output
 dist/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.local
+.next/
 build/
 *.log
