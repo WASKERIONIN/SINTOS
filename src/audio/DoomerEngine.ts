@@ -11,6 +11,9 @@ export interface DoomerSettings {
   melodyVolume: number;
 }
 
+// Minimum gain value to avoid NaN in exponentialRampToValueAtTime
+const MIN_GAIN = 0.001;
+
 // Minor scales for that melancholic doomer vibe
 const SCALES: Record<string, number[]> = {
   'Am': [0, 2, 3, 5, 7, 8, 10],
@@ -41,6 +44,11 @@ function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
+// Safe wrapper: ensures value is always a finite positive number
+function safeGain(value: number): number {
+  return Math.max(MIN_GAIN, Math.abs(value));
+}
+
 export class DoomerEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -49,7 +57,6 @@ export class DoomerEngine {
   private wetGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private isPlaying = false;
-  private intervalIds: number[] = [];
   private currentStep = 0;
   private currentChordIndex = 0;
   private progression: number[] = PROGRESSIONS[0];
@@ -132,12 +139,15 @@ export class DoomerEngine {
 
   private playPad(notes: number[], time: number, duration: number): void {
     if (!this.ctx || !this.masterGain) return;
+    if (this.settings.padVolume <= 0) return;
+    
+    const peakGain = safeGain(this.settings.padVolume * 0.3);
     
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0, time);
-    gain.gain.linearRampToValueAtTime(this.settings.padVolume * 0.3, time + 0.5);
-    gain.gain.setValueAtTime(this.settings.padVolume * 0.3, time + duration - 0.5);
-    gain.gain.linearRampToValueAtTime(0, time + duration);
+    gain.gain.setValueAtTime(MIN_GAIN, time);
+    gain.gain.linearRampToValueAtTime(peakGain, time + 0.5);
+    gain.gain.setValueAtTime(peakGain, time + duration - 0.5);
+    gain.gain.linearRampToValueAtTime(MIN_GAIN, time + duration);
     
     // Low-pass filter for warmth
     const filter = this.ctx.createBiquadFilter();
@@ -170,12 +180,16 @@ export class DoomerEngine {
 
   private playBass(note: number, time: number, duration: number): void {
     if (!this.ctx || !this.masterGain) return;
+    if (this.settings.bassVolume <= 0) return;
+    
+    const peakGain = safeGain(this.settings.bassVolume * 0.5);
+    const sustainGain = safeGain(this.settings.bassVolume * 0.2);
     
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0, time);
-    gain.gain.linearRampToValueAtTime(this.settings.bassVolume * 0.5, time + 0.02);
-    gain.gain.exponentialRampToValueAtTime(this.settings.bassVolume * 0.2, time + duration * 0.7);
-    gain.gain.linearRampToValueAtTime(0, time + duration);
+    gain.gain.setValueAtTime(MIN_GAIN, time);
+    gain.gain.linearRampToValueAtTime(peakGain, time + 0.02);
+    gain.gain.exponentialRampToValueAtTime(sustainGain, time + duration * 0.7);
+    gain.gain.linearRampToValueAtTime(MIN_GAIN, time + duration);
     
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
@@ -207,11 +221,14 @@ export class DoomerEngine {
 
   private playArp(note: number, time: number, duration: number): void {
     if (!this.ctx || !this.masterGain) return;
+    if (this.settings.arpVolume <= 0) return;
+    
+    const peakGain = safeGain(this.settings.arpVolume * 0.4);
     
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0, time);
-    gain.gain.linearRampToValueAtTime(this.settings.arpVolume * 0.4, time + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
+    gain.gain.setValueAtTime(MIN_GAIN, time);
+    gain.gain.linearRampToValueAtTime(peakGain, time + 0.01);
+    gain.gain.exponentialRampToValueAtTime(MIN_GAIN, time + duration);
     
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
@@ -231,12 +248,16 @@ export class DoomerEngine {
 
   private playMelody(note: number, time: number, duration: number): void {
     if (!this.ctx || !this.masterGain) return;
+    if (this.settings.melodyVolume <= 0) return;
+    
+    const peakGain = safeGain(this.settings.melodyVolume * 0.5);
+    const sustainGain = safeGain(this.settings.melodyVolume * 0.4);
     
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0, time);
-    gain.gain.linearRampToValueAtTime(this.settings.melodyVolume * 0.5, time + 0.05);
-    gain.gain.setValueAtTime(this.settings.melodyVolume * 0.4, time + duration * 0.6);
-    gain.gain.linearRampToValueAtTime(0, time + duration);
+    gain.gain.setValueAtTime(MIN_GAIN, time);
+    gain.gain.linearRampToValueAtTime(peakGain, time + 0.05);
+    gain.gain.setValueAtTime(sustainGain, time + duration * 0.6);
+    gain.gain.linearRampToValueAtTime(MIN_GAIN, time + duration);
     
     // Chorus effect via delay
     const delay = this.ctx.createDelay();
@@ -265,13 +286,16 @@ export class DoomerEngine {
 
   private playHiHat(time: number, open: boolean = false): void {
     if (!this.ctx || !this.masterGain) return;
+    if (this.settings.arpVolume <= 0) return;
     
     const duration = open ? 0.15 : 0.05;
-    const volume = open ? 0.08 : 0.05;
+    const volume = (open ? 0.08 : 0.05) * this.settings.arpVolume;
+    
+    if (volume <= 0) return;
     
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(volume * this.settings.arpVolume, time);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
+    gain.gain.setValueAtTime(safeGain(volume), time);
+    gain.gain.exponentialRampToValueAtTime(MIN_GAIN, time + duration);
     
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'highpass';
@@ -281,7 +305,7 @@ export class DoomerEngine {
     filter.connect(this.masterGain);
     
     // Noise-based hi-hat
-    const bufferSize = this.ctx.sampleRate * duration;
+    const bufferSize = Math.max(1, Math.floor(this.ctx.sampleRate * duration));
     const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
@@ -297,10 +321,13 @@ export class DoomerEngine {
 
   private playKick(time: number): void {
     if (!this.ctx || !this.masterGain) return;
+    if (this.settings.bassVolume <= 0) return;
+    
+    const peakGain = safeGain(this.settings.bassVolume * 0.3);
     
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(this.settings.bassVolume * 0.3, time);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.3);
+    gain.gain.setValueAtTime(peakGain, time);
+    gain.gain.exponentialRampToValueAtTime(MIN_GAIN, time + 0.3);
     
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
@@ -315,7 +342,7 @@ export class DoomerEngine {
     osc.frequency.exponentialRampToValueAtTime(40, time + 0.1);
     osc.connect(gain);
     osc.start(time);
-    osc.stop(time + 0.3);
+    osc.stop(time + 0.35);
   }
 
   private scheduler(): void {
@@ -399,7 +426,7 @@ export class DoomerEngine {
     this.isPlaying = true;
     this.currentStep = 0;
     this.currentChordIndex = 0;
-    this.nextNoteTime = this.ctx.currentTime;
+    this.nextNoteTime = this.ctx.currentTime + 0.05; // Small delay to avoid past scheduling
     this.progression = PROGRESSIONS[Math.floor(Math.random() * PROGRESSIONS.length)];
     
     this.scheduler();

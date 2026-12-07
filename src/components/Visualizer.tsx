@@ -152,8 +152,11 @@ export default function Visualizer({ getAnalyserData, getWaveformData, isPlaying
               // Window glow based on audio
               let intensity = 0.4;
               if (isPlaying && freqData.length > 0) {
-                const freqIdx = Math.floor((c + f * cols) / (floors * cols) * freqData.length * 0.5);
-                intensity = 0.3 + (freqData[freqIdx] / 255) * 0.7;
+                const freqIdx = Math.min(
+                  Math.floor((c + f * cols) / (floors * cols) * freqData.length * 0.5),
+                  freqData.length - 1
+                );
+                intensity = 0.3 + ((freqData[freqIdx] || 0) / 255) * 0.7;
               }
               
               const warmth = Math.random() > 0.7 ? '255, 180, 50' : '255, 220, 100';
@@ -207,8 +210,8 @@ export default function Visualizer({ getAnalyserData, getWaveformData, isPlaying
         const barCount = 64;
         const barWidth = w / barCount;
         for (let i = 0; i < barCount; i++) {
-          const idx = Math.floor(i / barCount * freqData.length * 0.6);
-          const val = freqData[idx] / 255;
+          const idx = Math.min(Math.floor(i / barCount * freqData.length * 0.6), freqData.length - 1);
+          const val = (freqData[idx] || 0) / 255;
           const barH = val * 60;
           
           const hue = 220 + val * 40;
