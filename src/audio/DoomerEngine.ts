@@ -41,12 +41,25 @@ const ROOT_NOTES: Record<string, number> = {
 };
 
 function midiToFreq(midi: number): number {
+  if (!Number.isFinite(midi)) return 440; // fallback to A4
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-// Safe wrapper: ensures value is always a finite positive number
+// Safe wrapper: ensures value is always a finite positive number for gain
 function safeGain(value: number): number {
-  return Math.max(MIN_GAIN, Math.abs(value));
+  if (!Number.isFinite(value) || value <= 0) return MIN_GAIN;
+  return value;
+}
+
+// Safe wrapper: ensures value is always a finite positive number for frequency
+function safeFreq(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 440;
+  return value;
+}
+
+// Safe modular arithmetic that handles negative numbers correctly
+function safeMod(n: number, m: number): number {
+  return ((n % m) + m) % m;
 }
 
 export class DoomerEngine {
@@ -129,10 +142,10 @@ export class DoomerEngine {
     const root = ROOT_NOTES[this.settings.key] || 45;
     const scale = SCALES[this.settings.key] || SCALES['Am'];
     
-    // Build triad from scale degree
-    const rootNote = root + scale[chordDegree % scale.length];
-    const third = root + scale[(chordDegree + 2) % scale.length];
-    const fifth = root + scale[(chordDegree + 4) % scale.length];
+    // Build triad from scale degree (using safeMod for negative handling)
+    const rootNote = root + (scale[safeMod(chordDegree, scale.length)] ?? 0);
+    const third = root + (scale[safeMod(chordDegree + 2, scale.length)] ?? 0);
+    const fifth = root + (scale[safeMod(chordDegree + 4, scale.length)] ?? 0);
     
     return [rootNote, third, fifth];
   }
@@ -386,10 +399,15 @@ export class DoomerEngine {
     if (step % 8 === 0 || step % 8 === 5) {
       if (Math.random() > 0.3) {
         const melodyNotes = [0, 2, 3, 5, 7, 5, 3, 2];
-        const melIdx = (step / 8 + this.currentChordIndex) % melodyNotes.length;
-        const melodyNote = scale[Math.floor(melodyNotes[melIdx]) % scale.length];
-        const root = ROOT_NOTES[this.settings.key] || 45;
-        this.playMelody(root + melodyNote + 12, time, beatDuration * 1.5);
+        const melIdx = (Math.floor(step / 8) + this.currentChordIndex) % melodyNotes.length;
+        const melScaleIdx = melodyNotes[melIdx];
+        if (melScaleIdx !== undefined) {
+          const melodyNote = scale[melScaleIdx % scale.length];
+          if (melodyNote !== undefined) {
+            const root = ROOT_NOTES[this.settings.key] || 45;
+            this.playMelody(root + melodyNote + 12, time, beatDuration * 1.5);
+          }
+        }
       }
     }
 
